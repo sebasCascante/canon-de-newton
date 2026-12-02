@@ -1,3 +1,9 @@
+# Cañón de Newton — Consola de Lanzamiento Orbital
+
+Simulador web de lanzamiento orbital desde una torre. Solo tecnologías web y física propia, sin motores de terceros.
+
+**Demo pública:** https://sebascascante.github.io/canon-de-newton/
+
 ## Instalación, pruebas y ejecución headless
 
 ```bash
@@ -22,6 +28,7 @@ npm run headless     # corre el escenario fijo sin interfaz y escribe output/hea
 | C3 | Con atmósfera | la energía total disminuye | — | — | Prueba cualitativa: el arrastre solo puede disipar energía. |
 | E1–E5 | Velocidad de escape, clasificación y barrido | E = 0 en v_esc; fronteras coherentes | 1e-12 (E1), ±0.1 % (E2), ±1.5 % (E5) | 0 (E1) | Igualdades de fórmulas cerradas (redondeo) y fronteras de clasificación. |
 | H1–H4 | Escenario headless (CSV) | Cabecera y columnas correctas; mismo CSV en dos corridas; evento de circularización; dictamen "órbita conforme" | exacto / 2 % (radio final) / 0.1 % (Δv) | 0.0001 % (radio final), 0.002 % (Δv) | El 2 % es la tolerancia del dictamen del Avance 1. El Δv simulado se compara con el analítico de vis-viva. |
+| A1–A3 | Ángulo de salida | A1: ángulo 0 equivale a horizontal; A2: L y E del análisis coinciden con el estado simulado a 30°; A3: la elipse dibujable pasa por el punto de lanzamiento y su apogeo coincide con `transferGeometry` | exacto / 1e-3 / 1e-9 | — | Igualdades de fórmulas cerradas; solo hay error de redondeo. |
 | P1–P3, I | Pureza, determinismo e independencia de la interfaz | — | exacto | — | Comparaciones exactas: no hay error numérico que tolerar. |
 
 Los errores medidos corresponden al código y a los pasos de tiempo de estas pruebas; si se cambia el integrador o algún `dt`, hay que volver a medirlos.
@@ -60,7 +67,8 @@ import { step, createInitialState, computeEnergy /* … */ } from './src/physics
 | `M` | masa del planeta | kg |
 | `R` | radio del planeta | m |
 | `h` | altura de la torre sobre la superficie | m |
-| `v0` | rapidez de lanzamiento (horizontal) | m/s |
+| `v0` | rapidez de lanzamiento | m/s |
+| `angle` | (opcional) elevación sobre la horizontal local; 0 = horizontal, positivo = hacia arriba. Si no se da, vale 0 | rad |
 | `atmosfera` | `true` activa el arrastre | — |
 | `altAtmosfera` | altura donde termina la atmósfera | m |
 | `rho0` | densidad del aire a nivel del suelo | kg/m³ |
@@ -78,7 +86,7 @@ import { step, createInitialState, computeEnergy /* … */ } from './src/physics
 
 | Función | Recibe | Devuelve |
 |---------|--------|----------|
-| `createInitialState(p)` | `p`: `{R, h, v0}` | Estado inicial en la cima de la torre, lanzado en horizontal: `{x:0, y:R+h, vx:v0, vy:0, t:0}` |
+| `createInitialState(p)` | `p`: `{R, h, v0, angle?}` | Estado inicial en la cima de la torre: `{x:0, y:R+h, vx:v0·cos(angle), vy:v0·sin(angle), t:0}`. Sin ángulo sale en horizontal. |
 | `step(s, p, dt)` | `s`: estado, `p`: `{M, R, atmosfera, …}`, `dt` (s) | Nuevo estado tras un paso de Euler semi-implícito (simpléctico). Suma gravedad y, si `p.atmosfera`, arrastre. No modifica `s`. |
 | `computeAcceleration(s, M)` | `s`: `{x, y}` (m), `M` (kg) | `{ax, ay}` en m/s², aceleración gravitatoria dirigida al centro |
 | `computeDragAcceleration(s, p)` | `s`: estado, `p`: `{atmosfera, R, altAtmosfera, rho0, escalaAltura, Cd, areaSobreMasa}` | `{ax, ay}` en m/s². `{0, 0}` si la atmósfera está apagada o el proyectil está fuera de ella (o bajo la superficie). Modelo provisional: densidad exponencial. |
@@ -96,12 +104,13 @@ import { step, createInitialState, computeEnergy /* … */ } from './src/physics
 
 | Función | Recibe | Devuelve |
 |---------|--------|----------|
-| `transferGeometry(p)` | `p`: `{M, R, h, v0}` | `{escape, E, L, r0, a, rApo, rPeri, ecc}`: geometría de la órbita de transferencia (el punto de lanzamiento es el perigeo). `E` en J/kg, `L` en m²/s, `r0`, `a`, `rApo`, `rPeri` en m, `ecc` adimensional. Si `E ≥ 0`: `escape: true`, `a = rApo = Infinity`, `ecc = 1`. |
-| `circularizationDeltaV(p)` | `p`: `{M, R, h, v0}` | `{deltaV, vApo, vCirc, geo}`: Δv necesario en el apogeo para circularizar (vis-viva), en m/s. Si hay escape: `deltaV = NaN`. |
+| `transferGeometry(p)` | `p`: `{M, R, h, v0, angle?}` | `{escape, E, L, r0, a, rApo, rPeri, ecc}`: geometría de la órbita de transferencia (`L = r0·v0·cos(angle)`; la energía no depende del ángulo). `E` en J/kg, `L` en m²/s, `r0`, `a`, `rApo`, `rPeri` en m, `ecc` adimensional. Si `E ≥ 0`: `escape: true`, `a = rApo = Infinity`, `ecc = 1`. |
+| `transferEllipse(p)` | `p`: `{M, R, h, v0, angle?}` | `{a, b, ecc, omega, cx, cy}`: semiejes, excentricidad, ángulo del perigeo (rad) y centro de la elipse (m), con el planeta en el origen, listos para dibujarla. `null` si es de escape. |
+| `circularizationDeltaV(p)` | `p`: `{M, R, h, v0, angle?}` | `{deltaV, vApo, vCirc, geo}`: Δv necesario en el apogeo para circularizar (vis-viva), en m/s. Si hay escape: `deltaV = NaN`. |
 | `launchVelocityForApogee(M, r0, rApo)` | `M` (kg), `r0` (m, radio de lanzamiento), `rApo` (m, radio del apogeo deseado) | `v0` en m/s que da esa órbita de transferencia |
 | `applyCircularization(s, M)` | `s`: estado en el apogeo, `M` (kg) | `{newState, deltaV}`: estado con la velocidad escalada a la circular (misma dirección) y el Δv aplicado en m/s |
-| `classifyOutcome(p, tol = 0.02)` | `p`: `{M, R, h, v0}`, `tol`: excentricidad máxima para llamarla circular | `"impacto"`, `"eliptica"`, `"circular"` o `"escape"` |
-| `sweepLaunchVelocities(p, vMin, vMax, n = 120)` | `p`: `{M, R, h}`, `vMin`/`vMax` (m/s), `n` puntos | Arreglo `[{v0, outcome}]` con `v0` en m/s y `outcome` como en `classifyOutcome` |
+| `classifyOutcome(p, tol = 0.02)` | `p`: `{M, R, h, v0, angle?}`, `tol`: excentricidad máxima para llamarla circular | `"impacto"`, `"eliptica"`, `"circular"` o `"escape"` |
+| `sweepLaunchVelocities(p, vMin, vMax, n = 120)` | `p`: `{M, R, h, angle?}`, `vMin`/`vMax` (m/s), `n` puntos | Arreglo `[{v0, outcome}]` con `v0` en m/s y `outcome` como en `classifyOutcome` |
 
 ### Ejemplo de uso
 
@@ -118,3 +127,14 @@ let s = createInitialState(p);
 for (let i = 0; i < 600; i++) s = step(s, p, 1);      // 600 s con dt = 1 s
 console.log(s.t, computeEnergy(s, M).total);          // s, J/kg
 ```
+
+## Decisiones de modelado
+
+- **Modelo 2D con planeta esférico fijo** de masa M: se desprecian la rotación del planeta y la masa del proyectil frente a M.
+- **Gravedad variable** `g = GM/r²`, no constante: sin ella no hay órbitas.
+- **Euler semi-implícito (simpléctico):** la energía queda acotada en órbitas largas con coste mínimo. dt = 1 s en la interfaz y en el headless; los errores medidos están en la tabla de pruebas.
+- **Ángulo de salida opcional:** solo la componente tangencial entra en L; la energía no depende del ángulo.
+- **Atmósfera provisional:** densidad exponencial con altura límite, `Cd` y `A/m` fijos. Solo disipa energía.
+- **Circularización instantánea en el apogeo**, detectada cuando la velocidad radial pasa de + a −; mantiene la dirección de la velocidad.
+- **Escala de tiempo de la interfaz:** segundos simulados por segundo real (50× a 2000×, 200× por defecto). El paso `dt` es fijo, así que cambiar la escala no cambia la física.
+- **Gráficas en tiempo real:** r(t) [s, km] y v(r) [km, km/s], muestreadas por tiempo simulado.

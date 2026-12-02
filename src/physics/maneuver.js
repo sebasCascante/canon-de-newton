@@ -2,7 +2,7 @@ import { G } from './constants.js';
 import { circularVelocity } from './energy.js';
 
 /**
- * Geometría de la órbita de transferencia (lanzamiento horizontal = perigeo).
+ * Geometría de la órbita de transferencia (sin ángulo: lanzamiento horizontal; `p.angle` opcional en rad).
  * @param {{M:number,R:number,h:number,v0:number}} p
  * @returns {{escape:boolean,E:number,L:number,r0:number,a:number,rApo:number,rPeri:number,ecc:number}}
  */
@@ -10,7 +10,8 @@ export function transferGeometry(p) {
   const mu = G * p.M;
   const r0 = p.R + p.h;
   const E = 0.5 * p.v0 * p.v0 - mu / r0;
-  const L = r0 * p.v0;
+  const L = r0 * p.v0 * Math.cos(p.angle ?? 0); // componente tangencial
+
   if (E >= 0) return { escape: true, E, L, r0, a: Infinity, rApo: Infinity, rPeri: r0, ecc: 1 };
   const a = -mu / (2 * E);
   const ecc = Math.sqrt(Math.max(0, 1 + 2 * E * L * L / (mu * mu)));
@@ -46,4 +47,23 @@ export function applyCircularization(s, M) {
   const vCirc = circularVelocity(M, r);
   const k = vCirc / vAct;
   return { newState: { ...s, vx: s.vx * k, vy: s.vy * k }, deltaV: vCirc - vAct };
+}
+
+/**
+ * Elipse de la órbita de transferencia, lista para dibujar (marco del planeta en el origen = foco).
+ * @param {{M:number,R:number,h:number,v0:number,angle?:number}} p
+ * @returns {{a:number,b:number,ecc:number,omega:number,cx:number,cy:number}|null}
+ *   semiejes (m), excentricidad, ángulo del perigeo (rad) y centro (m); null si es de escape.
+ */
+export function transferEllipse(p) {
+  const geo = transferGeometry(p);
+  if (geo.escape) return null;
+  const mu = G * p.M, r0 = geo.r0, ang = p.angle ?? 0;
+  const x = 0, y = r0, vx = p.v0 * Math.cos(ang), vy = p.v0 * Math.sin(ang);
+  const rv = x * vx + y * vy, v2 = vx * vx + vy * vy;
+  const ex = ((v2 - mu / r0) * x - rv * vx) / mu; // vector excentricidad
+  const ey = ((v2 - mu / r0) * y - rv * vy) / mu;
+  const omega = geo.ecc > 1e-9 ? Math.atan2(ey, ex) : 0;
+  const b = geo.a * Math.sqrt(1 - geo.ecc * geo.ecc);
+  return { a: geo.a, b, ecc: geo.ecc, omega, cx: -geo.a * geo.ecc * Math.cos(omega), cy: -geo.a * geo.ecc * Math.sin(omega) };
 }

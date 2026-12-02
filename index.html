@@ -61,11 +61,11 @@ body{
    ESTRUCTURA
    ============================================================ */
 .consola{
-  max-width:1280px;
-  margin:18px auto;
+  min-height:100vh;
+  min-height:100dvh;
+  display:flex;
+  flex-direction:column;
   background:var(--panel);
-  border:1px solid var(--line);
-  border-radius:var(--radius);
   overflow:hidden;
 }
 .barra-titulo{
@@ -90,10 +90,12 @@ body{
   color:#a9c7de;
 }
 .cuerpo{
+  flex:1;
   padding:14px;
   display:grid;
   gap:12px;
-  grid-template-columns:230px minmax(0,1fr) 260px;
+  grid-template-columns:250px minmax(0,1fr) 300px;
+  grid-template-rows:minmax(360px,1fr) auto auto;
   grid-template-areas:
     "params scope energia"
     "params graficas barrido"
@@ -109,6 +111,7 @@ body{
 @media (max-width:980px){
   .cuerpo{
     grid-template-columns:minmax(0,1fr);
+    grid-template-rows:none;
     grid-template-areas:"params" "scope" "energia" "graficas" "barrido" "dictamen";
   }
 }
@@ -199,9 +202,9 @@ button:focus-visible, input[type=checkbox]:focus-visible{
   border-radius:var(--radius);
   padding:0;
   overflow:hidden;
-  min-height:300px;
+  min-height:360px;
 }
-#lienzo{display:block;width:100%;height:100%}
+#lienzo{position:absolute;inset:0;display:block;width:100%;height:100%}
 .scope-pie{
   position:absolute;
   left:10px;bottom:8px;
@@ -256,6 +259,15 @@ button:focus-visible, input[type=checkbox]:focus-visible{
 .leyenda-grafica i{display:inline-block;width:10px;height:2px;vertical-align:middle;margin-right:4px}
 #barra-sweep{display:flex;height:22px;border-radius:2px;overflow:hidden;position:relative}
 #barra-sweep div{height:100%}
+.marca-limite{
+  position:absolute;top:0;width:2px;height:100%;
+  background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);
+}
+#etiq-sweep{position:relative;height:16px;margin-top:4px}
+#etiq-sweep span{
+  position:absolute;transform:translateX(-50%);white-space:nowrap;
+  font-size:11px;color:var(--ink-soft);font-family:"IBM Plex Mono",ui-monospace,monospace;
+}
 #marcador-sweep{
   position:absolute;top:-3px;width:2px;height:28px;background:var(--ink);
 }
@@ -324,14 +336,27 @@ button:focus-visible, input[type=checkbox]:focus-visible{
       <div class="campo">
         <label for="in-v0">Velocidad lanz. (v₀) — km/s</label>
         <input id="in-v0" type="number" step="0.01" value="7.97">
+        <p class="nota" id="limites-v0" style="margin-top:5px">—</p>
       </div>
       <div class="campo">
-        <label for="in-obj">Órbita objetivo — km sobre superficie</label>
-        <input id="in-obj" type="number" step="10" value="1200">
+        <label for="in-ang">Ángulo de salida — ° sobre la horizontal</label>
+        <input id="in-ang" type="number" min="-90" max="90" step="1" value="0">
       </div>
 
       <button class="btn btn-primario" id="btn-lanzar">Lanzar</button>
+      <button class="btn btn-secundario" id="btn-pausa" disabled>Pausar</button>
       <button class="btn btn-secundario" id="btn-circular" disabled>Circularizar en apogeo</button>
+      <div class="campo" style="margin-top:10px">
+        <label for="in-tiempo">Escala de tiempo (1 s real = …)</label>
+        <select id="in-tiempo">
+          <option value="50">50 s simulados</option>
+          <option value="100">100 s simulados</option>
+          <option value="200" selected>200 s simulados</option>
+          <option value="500">500 s simulados</option>
+          <option value="1000">1000 s simulados</option>
+          <option value="2000">2000 s simulados</option>
+        </select>
+      </div>
 
       <label class="check">
         <input type="checkbox" id="in-atmosfera">
@@ -346,13 +371,13 @@ button:focus-visible, input[type=checkbox]:focus-visible{
         <input id="in-cd" type="number" min="0" step="0.1" value="2.2" disabled>
       </div>
 
-      <p class="nota">Los valores se recalculan al escribir. El lanzamiento es horizontal desde la cima de la torre.</p>
+      <p class="nota">Los valores se recalculan al escribir. El lanzamiento sale de la cima de la torre: 0° es horizontal y un ángulo positivo apunta hacia arriba.</p>
     </section>
 
     <!-- ============ SCOPE ============ -->
     <section id="panel-scope">
       <canvas id="lienzo"></canvas>
-      <span class="scope-pie">Trayectoria en tiempo real</span>
+      <span class="scope-pie" id="scope-pie">Trayectoria · ×200</span>
       <span class="scope-estado" id="scope-estado">en espera</span>
     </section>
 
@@ -394,6 +419,7 @@ button:focus-visible, input[type=checkbox]:focus-visible{
     <section class="caja" id="panel-barrido">
       <h2>Mapa de barrido (v₀ → resultado)</h2>
       <div id="barra-sweep"><div id="marcador-sweep"></div></div>
+      <div id="etiq-sweep"></div>
       <div class="leyenda-sweep">
         <span id="sweep-min">—</span>
         <span id="sweep-max">—</span>
@@ -404,7 +430,7 @@ button:focus-visible, input[type=checkbox]:focus-visible{
         <span><i style="background:var(--c-circular);height:8px;width:8px"></i>circular</span>
         <span><i style="background:var(--c-escape);height:8px;width:8px"></i>escape</span>
       </div>
-      <p class="nota">La línea vertical marca el v₀ cargado ahora mismo.</p>
+      <p class="nota">La línea oscura marca el v₀ cargado ahora mismo. Las líneas blancas son v_circ (órbita circular) y v_esc (escape) en la cima de la torre.</p>
     </section>
 
     <!-- ============ DICTAMEN ============ -->
@@ -449,8 +475,12 @@ const app = {
   anguloAcumulado: 0,
   impacto: false,
   escala: 1,
-  dt: 2,
-  pasosPorCuadro: 24
+  dt: 1,
+  escalaTiempo: 200,   // s simulados por s real
+  acum: 0,
+  proxTrail: 0,
+  proxSerie: 0,
+  pausado: false
 };
 
 const $ = id => document.getElementById(id);
@@ -465,7 +495,7 @@ function leerParametros(){
     R: num('in-R', 6371) * 1e3,
     h: num('in-h', 300) * 1e3,
     v0: num('in-v0', 7.9) * 1e3,
-    rObjetivo: (num('in-R', 6371) + num('in-obj', 1200)) * 1e3,
+    angle: Math.max(-90, Math.min(90, num('in-ang', 0))) * Math.PI / 180,
     atmosfera: $('in-atmosfera').checked,
     // arrastre: altura límite y C_d ajustables; el resto es fijo del modelo
     altAtmosfera: Math.max(0, num('in-altatm', 900)) * 1e3,
@@ -495,6 +525,19 @@ function ajustarLienzo(c){
   return { w: r.width, h: r.height, g };
 }
 
+function flecha(g, x0, y0, dx, dy, largo, color){
+  const x1 = x0 + dx*largo, y1 = y0 + dy*largo, a = Math.atan2(dy, dx);
+  g.strokeStyle = g.fillStyle = color;
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  g.beginPath();
+  g.moveTo(x1, y1);
+  g.lineTo(x1 - 9*Math.cos(a-0.4), y1 - 9*Math.sin(a-0.4));
+  g.lineTo(x1 - 9*Math.cos(a+0.4), y1 - 9*Math.sin(a+0.4));
+  g.closePath(); g.fill();
+  return { x: x1, y: y1 };
+}
+
 function dibujarScope(){
   const { w, h, g } = ajustarLienzo(lienzo);
   const p = app.params;
@@ -502,7 +545,7 @@ function dibujarScope(){
 
   const geo = physics.transferGeometry(p);
   const rMax = Math.max(
-    p.rObjetivo,
+    p.R + p.h,
     Number.isFinite(geo.rApo) ? geo.rApo : p.R*4,
     app.state ? Math.hypot(app.state.x, app.state.y) : p.R
   ) * 1.15;
@@ -522,23 +565,17 @@ function dibujarScope(){
     g.beginPath(); g.arc(cx,cy,(p.R+p.altAtmosfera)*escala,0,Math.PI*2); g.fill();
   }
 
-  // órbita objetivo
-  g.setLineDash([5,5]);
-  g.strokeStyle = '#4ea36d';
-  g.lineWidth = 1;
-  g.beginPath(); g.arc(cx,cy,p.rObjetivo*escala,0,Math.PI*2); g.stroke();
-
-  // órbita de transferencia prevista
-  if(!geo.escape){
-    const a = geo.a*escala, b = a*Math.sqrt(1-geo.ecc*geo.ecc);
-    const foco = geo.a*geo.ecc*escala;
+  // órbita prevista: solo si no corta la superficie
+  if(!geo.escape && geo.rPeri > p.R){
+    const el = physics.transferEllipse(p);
     g.setLineDash([4,4]);
     g.strokeStyle = 'rgba(143,208,239,.65)';
+    g.lineWidth = 1;
     g.beginPath();
-    g.ellipse(cx, cy + foco, b, a, 0, 0, Math.PI*2);
+    g.ellipse(X(el.cx), Y(el.cy), el.a*escala, el.b*escala, -el.omega, 0, Math.PI*2);
     g.stroke();
+    g.setLineDash([]);
   }
-  g.setLineDash([]);
 
   // planeta
   g.fillStyle = '#4e88af';
@@ -555,20 +592,47 @@ function dibujarScope(){
   g.fillStyle = '#d04a3b';
   g.beginPath(); g.arc(cx, Y(p.R+p.h), 3.5, 0, Math.PI*2); g.fill();
 
-  // estela
+  // estela (hasta la posición actual)
   if(app.trail.length > 1){
     g.strokeStyle = '#8fd0ef';
     g.lineWidth = 1.4;
     g.beginPath();
     g.moveTo(X(app.trail[0].x), Y(app.trail[0].y));
     for(let i=1;i<app.trail.length;i++) g.lineTo(X(app.trail[i].x), Y(app.trail[i].y));
+    if(app.state) g.lineTo(X(app.state.x), Y(app.state.y));
     g.stroke();
+  }
+
+  // vectores de gravedad y velocidad (también como previsualización en el punto de lanzamiento)
+  const s = app.state || physics.createInitialState(p);
+  const px = X(s.x), py = Y(s.y);
+  if(!app.impacto){
+    // gravedad: apunta siempre al centro del planeta
+    const ac = physics.computeAcceleration(s, p.M);
+    const gm = Math.hypot(ac.ax, ac.ay);
+    const dxg = cx - px, dyg = cy - py, dg = Math.hypot(dxg, dyg) || 1;
+    g.setLineDash([3,5]);
+    g.strokeStyle = 'rgba(255,150,80,.45)';
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px, py); g.lineTo(cx, cy); g.stroke();
+    g.setLineDash([]);
+    const tg = flecha(g, px, py, dxg/dg, dyg/dg, 42, '#ff9650');
+    g.font = '11px "IBM Plex Mono", monospace';
+    g.textAlign = 'left';
+    g.fillStyle = '#ff9650';
+    g.fillText(`g = ${gm.toFixed(2)} m/s² → centro`, tg.x + 6, tg.y + 12);
+
+    // velocidad del proyectil
+    const vm = Math.hypot(s.vx, s.vy) || 1;
+    const tv = flecha(g, px, py, s.vx/vm, -s.vy/vm, 52, '#ffd166');
+    g.fillStyle = '#ffd166';
+    g.fillText(`v = ${(vm/1000).toFixed(2)} km/s`, tv.x + 6, tv.y - 6);
   }
 
   // proyectil
   if(app.state){
     g.fillStyle = app.impacto ? '#d04a3b' : '#ffd166';
-    g.beginPath(); g.arc(X(app.state.x), Y(app.state.y), 4, 0, Math.PI*2); g.fill();
+    g.beginPath(); g.arc(px, py, 4, 0, Math.PI*2); g.fill();
   }
 }
 
@@ -677,6 +741,22 @@ function dibujarBarrido(){
 
   const frac = Math.min(1, Math.max(0, (p.v0 - vMin)/(vMax - vMin)));
   $('marcador-sweep').style.left = (frac*100) + '%';
+  const vc = physics.circularVelocity(p.M, p.R + p.h);
+  const ve = physics.escapeVelocity(p.M, p.R + p.h);
+  const etq = $('etiq-sweep');
+  etq.innerHTML = '';
+  [['v_circ', vc], ['v_esc', ve]].forEach(([nombre, v]) => {
+    const f = ((v - vMin)/(vMax - vMin)) * 100;
+    const t = document.createElement('div');
+    t.className = 'marca-limite'; t.style.left = f + '%';
+    t.title = `${nombre} = ${fmt(km(v))} km/s`;
+    barra.appendChild(t);
+    const s = document.createElement('span');
+    s.style.left = f + '%'; s.textContent = `${nombre} ${fmt(km(v))}`;
+    etq.appendChild(s);
+  });
+  $('limites-v0').innerHTML =
+    `Con salida horizontal desde la torre:<br>v_circ = <strong>${fmt(km(vc))}</strong> km/s (órbita circular)<br>v_esc = <strong>${fmt(km(ve))}</strong> km/s (escape)`;
   $('sweep-min').textContent = fmt(km(vMin)) + ' km/s';
   $('sweep-max').textContent = fmt(km(vMax)) + ' km/s';
 }
@@ -727,14 +807,11 @@ function actualizarDictamen(){
     $('d-dvt').textContent = fmt(km(p.v0 + dv)) + ' km/s';
     $('d-apo').textContent = fmt(km(geo.rApo - p.R), 0) + ' km';
 
-    const err = Math.abs(geo.rApo - p.rObjetivo) / p.rObjetivo;
-    const conforme = geo.rPeri > p.R && err <= 0.02;
-    $('d-veredicto').className = 'veredicto ' + (conforme ? 'ok' : 'no');
-    $('d-veredicto').textContent = geo.rPeri <= p.R
-      ? '✕ La trayectoria corta la superficie: impacto antes de completar una vuelta.'
-      : conforme
-        ? '✔ Órbita conforme (dentro de ±2% de la altura objetivo)'
-        : `✕ Fuera de especificación: el apogeo se desvía ${(err*100).toFixed(1)}% de la altura objetivo.`;
+    const valida = geo.rPeri > p.R;
+    $('d-veredicto').className = 'veredicto ' + (valida ? 'ok' : 'no');
+    $('d-veredicto').textContent = valida
+      ? `✔ Órbita válida: el perigeo queda a ${fmt(km(geo.rPeri - p.R), 0)} km sobre la superficie.`
+      : '✕ La trayectoria corta la superficie: impacto antes de completar una vuelta.';
   }
 
   $('d-subnota').textContent = p.atmosfera
@@ -771,9 +848,17 @@ function lanzar(){
   app.deltaVaplicado = 0;
   app.corriendo = true;
 
-  const geo = physics.transferGeometry(app.params);
-  app.dt = Number.isFinite(geo.a) ? Math.max(0.5, geo.a/2e6) : 3;
+  app.dt = 1;
+  app.acum = 0;
+  app.proxTrail = 5;
+  app.proxSerie = 20;
+  app.pausado = false;
+  const e0 = physics.computeEnergy(app.state, app.params.M);
+  app.serieRT = [[0, km(e0.r)]];
+  app.serieVR = [[km(e0.r), km(e0.v)]];
 
+  $('btn-pausa').disabled = false;
+  $('btn-pausa').textContent = 'Pausar';
   $('btn-circular').disabled = false;
   $('btn-lanzar').textContent = 'Reiniciar lanzamiento';
   $('scope-estado').textContent = 'en vuelo';
@@ -781,15 +866,20 @@ function lanzar(){
 
 function detener(motivo){
   app.corriendo = false;
+  app.pausado = false;
+  $('btn-pausa').disabled = true;
+  $('btn-pausa').textContent = 'Pausar';
   $('scope-estado').textContent = motivo;
   $('btn-circular').disabled = true;
 }
 
-function avanzar(){
+function avanzar(dtReal){
   const p = app.params;
-  let anterior = app.state;
+  app.acum += app.escalaTiempo * dtReal;
+  const n = Math.min(Math.floor(app.acum / app.dt), 20000);
+  app.acum -= n * app.dt;
 
-  for(let i=0;i<app.pasosPorCuadro;i++){
+  for(let i=0;i<n;i++){
     const previo = app.state;
     const rPrev = Math.hypot(previo.x, previo.y);
     const vrPrev = (previo.x*previo.vx + previo.y*previo.vy)/rPrev;
@@ -820,6 +910,20 @@ function avanzar(){
     app.anguloAcumulado += d;
     app.vueltas = Math.floor(Math.abs(app.anguloAcumulado)/(2*Math.PI));
 
+    // muestreo por tiempo simulado (estela y gráficas)
+    if(s.t >= app.proxTrail){
+      app.trail.push({x:s.x, y:s.y});
+      if(app.trail.length > 8000) app.trail.shift();
+      app.proxTrail = s.t + 5;
+    }
+    if(s.t >= app.proxSerie){
+      const e = physics.computeEnergy(s, p.M);
+      app.serieRT.push([s.t, km(e.r)]);
+      app.serieVR.push([km(e.r), km(e.v)]);
+      if(app.serieRT.length > 4000){ app.serieRT.shift(); app.serieVR.shift(); }
+      app.proxSerie = s.t + 20;
+    }
+
     if(r <= p.R){
       app.impacto = true;
       detener('impacto en superficie');
@@ -831,21 +935,16 @@ function avanzar(){
     }
   }
 
-  const e = physics.computeEnergy(app.state, p.M);
-  app.trail.push({x:app.state.x, y:app.state.y});
-  if(app.trail.length > 2600) app.trail.shift();
-  app.serieRT.push([app.state.t, km(e.r)]);
-  if(app.serieRT.length > 900) app.serieRT.shift();
-  app.serieVR.push([km(e.r), km(e.v)]);
-  if(app.serieVR.length > 900) app.serieVR.shift();
-
   $('reloj-mision').textContent =
     `t = ${app.state.t.toFixed(0)} s  |  vueltas: ${app.vueltas}`;
 }
 
-function bucle(){
-  if(app.corriendo && app.state){
-    avanzar();
+let ultimoCuadro = 0;
+function bucle(ts){
+  const dtReal = Math.min(0.05, Math.max(0, (ts - (ultimoCuadro || ts))/1000));
+  ultimoCuadro = ts;
+  if(app.corriendo && !app.pausado && app.state){
+    avanzar(dtReal);
     actualizarEnergia();
   }
   dibujarScope();
@@ -856,9 +955,12 @@ function bucle(){
 /* ============================================================
    8. EVENTOS
    ============================================================ */
-['in-M','in-R','in-h','in-v0','in-obj','in-altatm','in-cd'].forEach(id=>{
+['in-M','in-R','in-h','in-v0','in-ang','in-altatm','in-cd'].forEach(id=>{
   $(id).addEventListener('input', ()=>{
     app.corriendo = false;
+    app.pausado = false;
+    $('btn-pausa').disabled = true;
+    $('btn-pausa').textContent = 'Pausar';
     $('btn-lanzar').textContent = 'Lanzar';
     $('btn-circular').disabled = true;
     $('scope-estado').textContent = 'en espera';
@@ -877,6 +979,24 @@ $('btn-lanzar').addEventListener('click', ()=>{
   lanzar();
   actualizarEnergia();
   actualizarDictamen();
+});
+
+$('btn-pausa').addEventListener('click', ()=>{
+  if(!app.corriendo) return;
+  app.pausado = !app.pausado;
+  if(app.pausado){
+    app.textoAntesPausa = $('scope-estado').textContent;
+    $('scope-estado').textContent = 'en pausa';
+    $('btn-pausa').textContent = 'Reanudar';
+  } else {
+    $('scope-estado').textContent = app.textoAntesPausa || 'en vuelo';
+    $('btn-pausa').textContent = 'Pausar';
+  }
+});
+
+$('in-tiempo').addEventListener('change', ()=>{
+  app.escalaTiempo = parseFloat($('in-tiempo').value) || 200;
+  $('scope-pie').textContent = `Trayectoria · ×${app.escalaTiempo}`;
 });
 
 $('btn-circular').addEventListener('click', ()=>{
